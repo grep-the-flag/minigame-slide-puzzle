@@ -90,7 +90,9 @@ class Teams:
         tried again by the queue, and stops nobody else."""
         for record in self._store.load():
             team = self._team(record)
-            team.answered = True  # or its connection has ended with the process
+            # The answer that won is out, or its connection ended with the process. A team that has
+            # not solved yet has no such answer: its time comes with `solved`.
+            team.answered = record.solve == "pending"
             self._teams[record.team_id] = team
             if not self._settled_at_start(team):
                 self.queue.add(team, FIRST)
@@ -178,16 +180,17 @@ class Teams:
                 self._save(team, record)
 
     def _complete(self, team: Team) -> None:
-        """Every player has a board. The ones there are stay."""
+        """Every player has a board, and every board its file. The ones there are stay."""
         with team.lock:
-            if team.complete:
-                return
             team_id = team.record.team_id
             try:
                 if team.record.solve == "none":  # nobody is shown a board after the win
+                    stored = self._store.players(team_id)
                     for user, player in team.players.items():
                         if player.board is None:
                             player.board = self._board(team_id, user)
+                        elif user not in stored:  # lost while the server ran
+                            self._store.save_board(team_id, user, player.board)
             except OSError as error:
                 team.step = "boards"
                 raise _failed(team_id, "boards", error) from None

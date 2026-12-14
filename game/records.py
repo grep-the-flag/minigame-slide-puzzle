@@ -131,6 +131,13 @@ class Store:
         content = json.dumps({"tiles": board.tiles, "moves": board.moves}).encode()
         self._write(directory / f"{user}.json", content, sync=False)
 
+    def players(self, team: str) -> set[str]:
+        """Whose boards have a file."""
+        try:
+            return {path.stem for path in self._disk.list(self._boards / team)}
+        except FileNotFoundError:
+            return set()
+
     def delete_boards(self, team: str) -> None:
         directory = self._boards / team
         try:
@@ -144,9 +151,12 @@ class Store:
     # --- both ---------------------------------------------------------------------------------
 
     def writable(self) -> bool:
-        with self._probing:  # one file, and whoever asks at the same moment writes it as well
+        """Every directory a provision writes to. The probe beside the records is none of them, and
+        `load` takes it for what a write was stopped at."""
+        with self._probing:  # the same files for whoever asks at the same moment
             try:
-                self._write(self._state / "health", b"ok", sync=False)
+                for directory in (self._state, self._teams, self._boards):
+                    self._write(directory / "health", b"ok", sync=False)
             except OSError:
                 return False
             return True

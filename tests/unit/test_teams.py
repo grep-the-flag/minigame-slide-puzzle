@@ -77,6 +77,43 @@ def test_a_repeated_provision_changes_nothing(game: Game) -> None:
     assert game.framework.got == []
 
 
+def test_a_repeated_provision_writes_what_is_missing(game: Game) -> None:
+    """A file that was lost while the server ran. The game has the position still."""
+    sent = body(players=3)
+    game.provision(sent)
+    for player in range(3):
+        game.seat(sent, player).moves(0, (legal(game.see(sent, player)),))
+    positions = [game.see(sent, n) for n in range(3)]
+    directory = game.root / "var/lib/game/boards" / sent["team_id"]
+    kept = directory / f"{sent['players'][2]['user_id']}.json"
+    before = kept.stat().st_ino
+    for player in sent["players"][:2]:
+        (directory / f"{player['user_id']}.json").unlink()
+    game.provision(sent)
+    assert game.files() == team_files(sent)
+    assert kept.stat().st_ino == before, "what is there is left alone"
+    game.start()
+    assert [game.see(sent, n) for n in range(3)] == positions
+
+
+def test_a_missing_file_that_cannot_be_written_is_owed(game: Game) -> None:
+    """The team plays on meanwhile."""
+    sent = body()
+    game.provision(sent)
+    position = game.see(sent)
+    user = sent["players"][0]["user_id"]
+    (game.root / "var/lib/game/boards" / sent["team_id"] / f"{user}.json").unlink()
+    game.disk.fail = {f"create:{user}"}
+    with pytest.raises(Unfinished, match="boards"):
+        game.provision(sent)
+    assert detail(game, sent) == {"step": "boards"}
+    assert game.see(sent) == position
+    game.disk.fail = set()
+    game.turn(60)
+    assert game.state(sent) == "ready"
+    assert game.files() == team_files(sent)
+
+
 def test_the_payload_in_hand_counts(game: Game) -> None:
     """The vault hands out the same values again; should it not, the last ones are right."""
     sent = body()
@@ -423,6 +460,26 @@ def test_nor_by_something_else_the_team_was_owed(game: Game) -> None:
     game.disk.fail = {"create:boards"}
     with pytest.raises(Unfinished):
         game.provision(sent)
+    game.disk.fail = set()
+    game.provision(sent)
+    game.put(sent)
+    game.seat(sent).moves(LAST.moves, (15,))
+    game.turn(300)
+    assert game.framework.got == [], "the answer is not out yet"
+    team = game.teams.status(sent["team_id"])
+    assert team is not None
+    game.teams.solved(team)
+    game.turn(300)
+    assert len(game.framework.got) == 1
+
+
+def test_nor_after_a_restart_that_could_not_complete_the_team(game: Game) -> None:
+    """Nobody had won when the server ended, so there is no answer that could have been lost."""
+    sent = body()
+    game.provision(sent)
+    game.disk.fail = {f"read:{sent['players'][0]['user_id']}"}
+    game.start()
+    assert game.state(sent) == "error"
     game.disk.fail = set()
     game.provision(sent)
     game.put(sent)

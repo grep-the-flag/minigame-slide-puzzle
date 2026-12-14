@@ -181,6 +181,16 @@ def test_health_asks_for_no_credential_and_says_nothing_else(running: Running) -
     assert (answer.status, answer.content) == (503, b"")
 
 
+@pytest.mark.parametrize("where", ["teams", "boards"])
+def test_health_is_about_every_place_a_provision_writes_to(running: Running, where: str) -> None:
+    running.game.disk.fail = {f"create:{where}/"}
+    assert running.call("GET", "/internal/health").status == 503
+    running.game.disk.fail = set()
+    assert running.call("GET", "/internal/health").status == 200
+    running.game.start()
+    assert running.game.teams.all() == [], "and what it leaves there is no team"
+
+
 # --- the lifecycle -------------------------------------------------------------------------------
 
 

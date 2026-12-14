@@ -326,7 +326,7 @@ for at, _, names in os.walk("/var/lib/game"):
         print(name, oct(s.st_mode & 0o7777), f"{s.st_uid}:{s.st_gid}")
 """
         lines = [line.split(" ", 1) for line in self.python(code).splitlines()]
-        return {name: rest for name, rest in lines if name != "health"}
+        return {name: rest for name, rest in lines if not name.endswith("health")}
 
 
 def who(sent: Sent, player: int = 0) -> dict[str, str]:
