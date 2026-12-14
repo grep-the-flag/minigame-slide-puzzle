@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from game.limits import WORKERS
 from game.server import DRAIN_SECONDS, REQUEST_SECONDS
 from tests.image.container import Container, docker, loot, new_team, until, who
 
@@ -80,20 +79,24 @@ def test_a_team_at_its_limits_leaves_the_others_theirs(
     until(lambda: game.play(greedy, {"from": 9, "tiles": [1]}, 5).status == 409, 15, "still held")
 
 
-def test_the_ninth_body_of_a_team_is_refused(shared: Container) -> None:
+def test_the_ninth_body_of_a_team_is_refused(game: Container) -> None:
     """Five players: four hold two requests each that do not end, and the fifth comes last."""
     sent, other = new_team(5), new_team()
-    shared.provision(sent, other)
+    game.provision(sent, other)
     moves = {"from": 99, "tiles": [1]}
-    held = [slow(shared, sent, player) for player in (0, 0, 1, 1, 2, 2, 3)]
+    game.settled(0)
+    held = [slow(game, sent, player) for player in (0, 0, 1, 1, 2, 2, 3)]
     try:
-        time.sleep(0.5)
-        assert shared.play(sent, moves, 4).status == 409, "the eighth is read"
-        held.append(slow(shared, sent, 3))
-        time.sleep(0.5)
-        assert shared.play(sent, moves, 4).status == 429, "the ninth"
-        assert shared.play(sent, player=4).status == 200
-        assert shared.play(other, moves).status == 409
+        game.settled(7)
+        time.sleep(0.2)  # served, and then read up to its body
+        assert game.play(sent, moves, 4).status == 409, "the eighth is read"
+        game.settled(7)
+        held.append(slow(game, sent, 3))
+        game.settled(8)
+        time.sleep(0.2)
+        assert game.play(sent, moves, 4).status == 429, "the ninth"
+        assert game.play(sent, player=4).status == 200
+        assert game.play(other, moves).status == 409
     finally:
         for connection in held:
             connection.close()
@@ -105,13 +108,10 @@ def test_all_players_together_leave_the_framework_its_connections(
     game = start(pids=72)
     sent, other = new_team(), new_team()
     game.provision(sent)
-    held = [game.connect() for _ in range(32)]
+    held = game.hold(32)
     try:
-        until(
-            lambda: game.call("GET", "/", None, who(sent), "proxy", quiet=True).status == 0,
-            5,
-            "the 33rd connection of a player is served",
-        )
+        one_more = game.call("GET", "/", None, who(sent), "proxy", quiet=True)
+        assert one_more.status == 0, "the 33rd connection of a player is served"
         assert game.framework("GET", "/internal/health")[0] == 200
         game.provision(other)
         assert game.status(other) == {"state": "ready"}
@@ -132,20 +132,12 @@ def test_all_players_together_leave_the_framework_its_connections(
 def test_the_full_number_of_connections_is_served_and_no_more(game: Container) -> None:
     sent = new_team()
     game.provision(sent)
-
-    def serving(connections: int) -> bool:
-        """Each has a thread. The server's own are the main one, two that listen, the queue's."""
-        threads = int(game.run("grep", "Threads", "/proc/1/status").split()[1])
-        return threads == 1 + 2 + WORKERS + connections
-
-    until(lambda: serving(0), 5, "the provision's connection is still there")
-    held = [game.connect() for _ in range(127)]
+    held = game.hold(127)
     try:
-        until(lambda: serving(127), 5, "not all are served")
         assert game.call("GET", "/", None, who(sent), "proxy").status == 200, "the 128th"
-        until(lambda: serving(127), 5, "its place is not given back")
+        game.settled(127)
         held.append(game.connect())
-        until(lambda: serving(128), 5, "the 128th is not held")
+        game.settled(128)
         for _ in range(3):
             one_more = game.call("GET", "/", None, who(sent), "proxy", quiet=True)
             assert one_more.status == 0, "the 129th is served"

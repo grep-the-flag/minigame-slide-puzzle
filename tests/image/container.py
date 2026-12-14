@@ -20,6 +20,7 @@ from typing import Any
 import yaml
 
 from ci.solve import solve
+from game.limits import WORKERS
 from tests.payloads import body
 from tests.wire import Reply, reply
 
@@ -195,6 +196,23 @@ class Container:
         connection = socket.create_connection(("127.0.0.1", self.around.ports[source]), timeout=30)
         connection.sendall(f"{self.name}\n".encode())
         return connection
+
+    def serves(self, connections: int) -> bool:
+        """Each has a thread. The server's own are the main one, two that listen, the queue's."""
+        threads = int(self.run("grep", "Threads", "/proc/1/status").split()[1])
+        return threads == 1 + 2 + WORKERS + connections
+
+    def settled(self, connections: int) -> None:
+        """A place is given back a moment after its answer, and taken a moment after the call. Who
+        counts places has to wait for that."""
+        until(lambda: self.serves(connections), 10, f"not {connections} connections are served")
+
+    def hold(self, count: int) -> list[socket.socket]:
+        """So many connections of players that say nothing, all of them served."""
+        self.settled(0)
+        held = [self.connect() for _ in range(count)]
+        self.settled(count)
+        return held
 
     def call(
         self,
