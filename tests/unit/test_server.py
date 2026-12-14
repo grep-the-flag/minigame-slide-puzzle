@@ -905,6 +905,45 @@ def test_there_is_no_start_without(
     assert not isinstance(refusal.value, AssertionError)
 
 
+def test_a_directory_that_cannot_be_written_is_a_503_and_no_stop(
+    root: Path,
+    ids: list[tuple[Any, ...]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Readable and not writable, with what the start would tidy away in it: it stays, the log says
+    so, and health is about the directory."""
+    game = Game(root)
+    sent = body()
+    game.provision(sent)
+    teams = root / "var/lib/game/teams"
+    interrupted = teams / f".{sent['team_id']}.json.new"
+    (teams / "health").write_bytes(b"ok")
+    interrupted.write_bytes(b"{")
+    listener = socket.create_server((PROXY, 0))
+
+    def anywhere(port: int) -> list[socket.socket]:
+        return [listener]
+
+    monkeypatch.setattr(server, "listen", anywhere)
+    teams.chmod(0o500)
+    try:
+        start(root, root / "web")
+        running = Running(game, None, listener.getsockname()[1])  # type: ignore[arg-type]
+        assert running.call("GET", "/internal/health").status == 503
+        asked = f"/internal/status?team_id={sent['team_id']}"
+        assert running.call("GET", asked, headers=GOOD).json["state"] == "ready"
+        assert (teams / "health").exists() and interrupted.exists()
+        said = capsys.readouterr().out.splitlines()
+        for name in ("health", interrupted.name):
+            assert f"left in place: teams/{name} (PermissionError)" in said
+    finally:
+        teams.chmod(0o700)
+        listener.close()
+    game.start()
+    assert not (teams / "health").exists() and not interrupted.exists(), "tidied once it can be"
+
+
 def test_whitespace_after_the_token_is_not_part_of_it(root: Path) -> None:
     (root / server.TOKEN).write_bytes(b"token \r\n\n")
     assert read_token(root) == b"token"

@@ -89,15 +89,22 @@ class Store:
 
     def load(self) -> Iterator[Record]:
         """Every record. One that cannot be read stops the start: it names a team that may be
-        playing, or one that was to be removed."""
+        playing, or one that was to be removed. Nothing else does."""
         for path in sorted(self._teams.iterdir()):
-            if path.suffix != ".json":  # what a write was interrupted at
-                self._disk.unlink(path)
+            if path.suffix != ".json":  # what a write was interrupted at, or health's probe
+                self._tidy(path)
                 continue
             try:
                 yield _record(json.loads(self._disk.read(path)))
             except (OSError, ValueError, KeyError, TypeError) as error:
                 raise ValueError(f"record {path.name}: {type(error).__name__}") from None
+
+    def _tidy(self, path: Path) -> None:
+        """Away with it, if the directory can be written. Health says whether it can."""
+        try:
+            self._disk.unlink(path)
+        except OSError as error:
+            log(f"left in place: teams/{path.name} ({type(error).__name__})")
 
     def save(self, record: Record) -> None:
         path = self._teams / f"{record.team_id}.json"
