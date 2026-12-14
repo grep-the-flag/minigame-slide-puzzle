@@ -134,7 +134,7 @@ def test_the_full_number_of_connections_is_served_and_no_more(game: Container) -
     game.provision(sent)
 
     def serving(connections: int) -> bool:
-        """Each has a thread. The server's own are the main one, two that listen, and the queue's."""
+        """Each has a thread. The server's own are the main one, two that listen, the queue's."""
         threads = int(game.run("grep", "Threads", "/proc/1/status").split()[1])
         return threads == 1 + 2 + WORKERS + connections
 
