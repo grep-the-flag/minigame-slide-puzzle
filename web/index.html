@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Slide Puzzle</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/style.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1 data-text="title"></h1>
+      <button id="language" type="button" class="quiet"></button>
+    </header>
+
+    <main>
+      <section id="game" hidden>
+        <p id="rule" data-text="rule"></p>
+        <div id="board" role="group" data-label="board" aria-describedby="rule"></div>
+        <p class="line">
+          <span><span data-text="moves"></span> <output id="moves">0</output></span>
+          <span id="trouble" role="status"></span>
+        </p>
+      </section>
+
+      <section id="won" hidden>
+        <h2 tabindex="-1" data-text="won"></h2>
+        <p data-text="reported"></p>
+        <div id="loot"></div>
+      </section>
+
+      <section id="closed" hidden>
+        <h2 tabindex="-1" data-text="closed"></h2>
+        <p data-text="closedWhy"></p>
+        <button id="again" type="button" data-text="again"></button>
+      </section>
+
+      <p id="said" class="unseen" aria-live="polite"></p>
+    </main>
+    <noscript>This game needs JavaScript. Dieses Spiel braucht JavaScript.</noscript>
+  </body>
+</html>

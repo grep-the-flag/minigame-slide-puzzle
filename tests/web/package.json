@@ -1,0 +1,8 @@
+{
+  "name": "minigame-slide-puzzle-checks",
+  "private": true,
+  "description": "Development only: the type checker for the page's JavaScript. Nothing of it enters the game's image.",
+  "devDependencies": {
+    "typescript": "~6.0.2"
+  }
+}
