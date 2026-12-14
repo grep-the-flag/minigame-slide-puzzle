@@ -202,7 +202,10 @@ class Handler(BaseHTTPRequestHandler):
             if not seat.take_body():
                 return self._busy()
             try:
-                start, tiles = payload.moves(payload.parse(self._body(PLAYER_BYTES)))
+                body = payload.parse(self._body(PLAYER_BYTES))
+                if seat.has_solved():  # whatever it asks for: there is one answer now
+                    return self._answer(*seat.state())
+                start, tiles = payload.moves(body)
                 answer, has_won = seat.moves(start, tiles)
                 won = seat.team if has_won else None
                 return self._answer(*answer)

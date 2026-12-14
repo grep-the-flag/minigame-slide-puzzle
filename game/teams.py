@@ -44,6 +44,7 @@ class Team:
     bodies: int = 0  # of all its players
     complete: bool = False
     step: str | None = None  # the one that failed
+    answered: bool = False  # the answer that won is out: the solve may be reported
     unsaved: bool = False  # the report's result is known and not stored
     told: bool = False  # the log says that the report is not delivered yet
 
@@ -89,6 +90,7 @@ class Teams:
         tried again by the queue, and stops nobody else."""
         for record in self._store.load():
             team = self._team(record)
+            team.answered = True  # or its connection has ended with the process
             self._teams[record.team_id] = team
             if not self._settled_at_start(team):
                 self.queue.add(team, FIRST)
@@ -211,8 +213,7 @@ class Teams:
             except OSError as error:
                 team.step = "remove"
                 raise _failed(team_id, "remove", error) from None
-        if self._teams.get(team_id) is team:
-            del self._teams[team_id]
+        del self._teams[team_id]
 
     def _save(self, team: Team, record: Record) -> None:
         """With the team's lock held. What cannot be stored does not count."""
@@ -228,9 +229,12 @@ class Teams:
     # --- what a team is still owed ------------------------------------------------------------
 
     def _settle(self, team: Team) -> bool:
-        """The queue's work. Whether nothing is left."""
+        """The queue's work. Whether nothing is left. The team may have been removed meanwhile, or
+        have started anew as another one under the same id: what is stored is that one's then."""
         try:
             with self._lifecycle:
+                if self._teams.get(team.record.team_id) is not team:
+                    return True
                 if team.removed:
                     self._remove(team)
                     return True
@@ -242,7 +246,8 @@ class Teams:
     def _report(self, team: Team) -> bool:
         with team.lock:
             record = team.record
-        if record.solve == "pending" and not team.removed:
+            owed = record.solve == "pending" and team.answered and not team.removed
+        if owed:
             status = self._send(record.url, record.token)
             result = outcome(status)
             with team.lock:
@@ -275,6 +280,8 @@ class Teams:
 
     def solved(self, team: Team) -> None:
         """The answer that won is out: now the framework is told."""
+        with team.lock:
+            team.answered = True
         self.queue.add(team)
 
 
@@ -314,6 +321,11 @@ class Seat:
         with self.team.lock:
             self.team.players[self._user].bodies -= 1
             self.team.bodies -= 1
+
+    def has_solved(self) -> bool:
+        with self.team.lock:
+            self.player()
+            return self.team.record.solve != "none"
 
     def state(self) -> Answer:
         with self.team.lock:

@@ -21,6 +21,8 @@ from solve import solve
 
 GAME = os.environ["GAME"]
 TEAMS: list[dict[str, Any]] = json.loads(os.environ["TEAMS"])
+UNHEARD = json.loads(os.environ["UNHEARD"])  # the framework answers its report with `503`
+REFUSED = json.loads(os.environ["REFUSED"])  # and this one's with `409`
 SHOTS = os.environ.get("SHOTS")
 KEYPAIR, TOKEN = "player_ssh_keypair", "slide_puzzle_solution_flag"
 AT, OTHER = "https://game.event.test", "https://other.event.test"
@@ -43,8 +45,8 @@ TLS = certificate()
 
 
 class Door:
-    def __init__(self) -> None:
-        self.team = TEAMS.pop()
+    def __init__(self, team: dict[str, Any]) -> None:
+        self.team = team
         self.player = 0
         self.shut = False
         self.shut_after_the_win = False
@@ -131,8 +133,9 @@ def browser() -> Iterator[Browser]:
 
 
 @pytest.fixture
-def door() -> Iterator[Door]:
-    one = Door()
+def door(request: pytest.FixtureRequest) -> Iterator[Door]:
+    """For a team of its own, or for the one a check names."""
+    one = Door(getattr(request, "param", None) or TEAMS.pop())
     yield one
     one.server.shutdown()
     one.server.server_close()
@@ -242,11 +245,20 @@ def test_after_the_winning_answer_nothing_more_is_needed(page: Page, door: Door)
     assert door.seen[seen:] == []
 
 
+@pytest.mark.parametrize("door", [None, UNHEARD, REFUSED], indirect=True, ids=["", "503", "409"])
 def test_the_loot_promises_no_more_than_is_true(page: Page, door: Door) -> None:
+    """Whether the framework has taken the report, has not yet, or never will."""
     last = door.nearly()
     page.reload()
     tile(page, last).click()
     expect(page.locator("#won")).to_be_visible()
+    page.wait_for_timeout(2_000)  # it is reported meanwhile, and once more where that failed
+    expect(page.locator("#won")).to_be_visible()
+    assert fields(page) == rewards(door)
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Save as file").click()
+    with open(download.value.path(), "rb") as file:
+        assert file.read() == rewards(door)[0].encode()
     said = page.locator("#won").inner_text()
     assert "Save it now" in said
     assert "Once the event has recorded the solve, and while it runs" in said

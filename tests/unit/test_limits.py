@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from game.limits import FRAMEWORK, WORKERS, LimitUnknown, Pace, limits, process_limit
+from game.limits import FRAMEWORK, LOOKUPS, WORKERS, LimitUnknown, Pace, limits, process_limit
 from tests.unit.fakes import Clock
 
 
@@ -13,7 +13,8 @@ from tests.unit.fakes import Clock
 def test_the_connections_follow_from_the_process_limit(pids: int, players: int, team: int) -> None:
     found = limits(pids)
     assert (found.players, found.team) == (players, team)
-    own = 1 + 2 + WORKERS  # the main thread, a listener for each family, the queue
+    # The main thread, a listener for each family, the queue, and what looks for the ingress.
+    own = 1 + 2 + WORKERS + LOOKUPS
     assert found.players + FRAMEWORK + own < pids
 
 

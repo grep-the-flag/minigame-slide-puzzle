@@ -123,6 +123,12 @@ def test_the_full_number_of_connections_is_served_and_no_more(game: Container) -
         threads = game.run("grep", "Threads", "/proc/1/status").split()[1]
         assert int(threads) <= 152
         assert game.framework("GET", "/internal/health")[0] == 200
+        other = new_team()
+        game.provision(other)
+        game.teardown(other)
+        assert game.status(other) is None
+        full = game.call("GET", "/", None, who(sent), "proxy", quiet=True)
+        assert full.status == 0, "they were taken all the time"
     finally:
         for connection in held:
             connection.close()

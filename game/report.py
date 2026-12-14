@@ -3,13 +3,21 @@
 import json
 import re
 import socket
+import threading
 import time
+from queue import Empty, SimpleQueue
+from typing import Any
 from urllib.parse import urlsplit
+
+from game.limits import LOOKUPS
 
 # The whole exchange, however slowly the other side answers.
 SECONDS = 5.0
 # What is read of an answer: its status line, and no more than this if that does not end.
 BYTES = 512
+
+Address = tuple[int, int, int, Any]  # family, kind, protocol, and where
+_places = threading.BoundedSemaphore(LOOKUPS)
 
 _STATUS = re.compile(rb"HTTP/1\.[01] ([1-5][0-9]{2})(?: [^\r\n]*)?\r\n")
 
@@ -58,9 +66,7 @@ def outcome(status: int | None) -> str | None:
 def _connect(host: str, port: int, deadline: float) -> socket.socket:
     """To the first address that takes the call. One deadline for all of them."""
     refused: OSError = ConnectionRefusedError()
-    for family, kind, protocol, _, address in socket.getaddrinfo(
-        host, port, type=socket.SOCK_STREAM
-    ):
+    for family, kind, protocol, address in _look_up(host, port, deadline):
         connection = socket.socket(family, kind, protocol)
         try:
             connection.settimeout(_left(deadline))
@@ -71,6 +77,33 @@ def _connect(host: str, port: int, deadline: float) -> socket.socket:
         else:
             return connection
     raise refused
+
+
+def _look_up(host: str, port: int, deadline: float) -> list[Address]:
+    """Nothing ends a lookup that hangs, so it has a thread of its own and is left behind there. No
+    more than a few of those are: whoever comes later waits for a place, and not for long."""
+    if not _places.acquire(timeout=_left(deadline)):
+        raise TimeoutError
+    found: SimpleQueue[list[Address]] = SimpleQueue()
+
+    def look() -> None:
+        try:
+            known = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            found.put([(family, kind, protocol, at) for family, kind, protocol, _, at in known])
+        except OSError, UnicodeError:
+            found.put([])
+        finally:
+            _places.release()
+
+    try:
+        threading.Thread(target=look, daemon=True).start()
+    except RuntimeError:
+        _places.release()
+        raise OSError("no thread for a lookup") from None
+    try:
+        return found.get(timeout=_left(deadline))
+    except Empty:
+        raise TimeoutError from None
 
 
 def _left(deadline: float) -> float:

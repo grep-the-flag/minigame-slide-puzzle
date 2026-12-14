@@ -73,6 +73,9 @@ class FakeDisk(Disk):
     def clear(self, directory: Path) -> None:
         self._around("clear", directory, lambda: super(FakeDisk, self).clear(directory))
 
+    def list(self, directory: Path) -> list[Path]:
+        return self._around("list", directory, lambda: super(FakeDisk, self).list(directory))
+
     def read(self, path: Path) -> bytes:
         return self._around("read", path, lambda: super(FakeDisk, self).read(path))
 
@@ -147,6 +150,11 @@ class Game:
             if self.clock.now >= end:
                 return
             self.clock.now = min(end, self.clock.now + 0.5)
+
+    def stored(self) -> dict[str, bytes]:
+        """Every file of the state and what is in it."""
+        base = self.root / "var/lib/game"
+        return {name: (base / name).read_bytes() for name in self.files()}
 
     def files(self) -> dict[str, int]:
         """Every file of the state and its mode, without the probe of health."""

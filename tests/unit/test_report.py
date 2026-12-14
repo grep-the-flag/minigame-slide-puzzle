@@ -6,6 +6,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
@@ -122,6 +123,38 @@ def test_an_answer_that_drips_has_so_much_time_and_no_more(
     began = time.monotonic()
     assert send(ingress.url, "t") is None
     assert time.monotonic() - began < 0.6
+
+
+def test_a_name_that_is_not_found_in_time_is_no_answer(
+    ingress: Ingress, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing can end a lookup. It goes on without whoever asked, and only so many do."""
+    ended, looking = threading.Event(), list[int]()
+
+    def hangs(*_: Any, **__: Any) -> Any:
+        looking.append(1)
+        ended.wait(10)
+        raise OSError
+
+    def no_thread(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(report, "SECONDS", 0.2)
+    with monkeypatch.context() as patch:
+        patch.setattr(report.threading, "Thread", no_thread)
+        assert [send(ingress.url, "t") for _ in range(6)] == [None] * 6, "and takes no place"
+    with monkeypatch.context() as patch:
+        patch.setattr(socket, "getaddrinfo", hangs)
+        began = time.monotonic()
+        for _ in range(6):
+            assert send(ingress.url, "t") is None
+        assert time.monotonic() - began < 2
+        assert len(looking) == 4
+        ended.set()
+    ingress.answer = [(0, b"HTTP/1.1 200 OK\r\n")]
+    deadline = time.monotonic() + 5
+    while send(ingress.url, "t") != 200:
+        assert time.monotonic() < deadline, "the places are free again"
 
 
 def test_nobody_there_is_no_answer(ingress: Ingress, monkeypatch: pytest.MonkeyPatch) -> None:

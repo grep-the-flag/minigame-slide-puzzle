@@ -68,6 +68,9 @@ class Disk:
         with contextlib.suppress(FileNotFoundError):
             directory.rmdir()
 
+    def list(self, directory: Path) -> list[Path]:
+        return sorted(directory.iterdir())
+
     def read(self, path: Path) -> bytes:
         return path.read_bytes()
 
@@ -130,10 +133,13 @@ class Store:
 
     def delete_boards(self, team: str) -> None:
         directory = self._boards / team
-        if directory.is_dir():
-            for path in sorted(directory.iterdir()):
-                self._disk.unlink(path)
-            self._disk.clear(directory)
+        try:
+            found = self._disk.list(directory)
+        except FileNotFoundError:
+            return
+        for path in found:
+            self._disk.unlink(path)
+        self._disk.clear(directory)
 
     # --- both ---------------------------------------------------------------------------------
 

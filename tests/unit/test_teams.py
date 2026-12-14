@@ -199,6 +199,9 @@ def test_a_removed_team_binds_no_later_roster(game: Game, finished: bool) -> Non
     game.provision(other)
     assert game.state(other) == "ready"
     assert game.files() == team_files(other)
+    stored = game.stored()
+    game.turn(300)
+    assert game.stored() == stored, "the removal that was still owed is not made up for"
 
 
 # --- who sees what -------------------------------------------------------------------------------
@@ -414,6 +417,25 @@ def test_nothing_is_reported_before_the_answer_is_out(game: Game) -> None:
     assert len(game.framework.got) == 1
 
 
+def test_nor_by_something_else_the_team_was_owed(game: Game) -> None:
+    """A repair that failed is still in the queue when the team, repaired by now, wins."""
+    sent = body()
+    game.disk.fail = {"create:boards"}
+    with pytest.raises(Unfinished):
+        game.provision(sent)
+    game.disk.fail = set()
+    game.provision(sent)
+    game.put(sent)
+    game.seat(sent).moves(LAST.moves, (15,))
+    game.turn(300)
+    assert game.framework.got == [], "the answer is not out yet"
+    team = game.teams.status(sent["team_id"])
+    assert team is not None
+    game.teams.solved(team)
+    game.turn(300)
+    assert len(game.framework.got) == 1
+
+
 @pytest.mark.parametrize("answer", [500, 503, 302, 100, None])
 def test_what_is_not_delivered_is_sent_again_and_again(
     tmp_path: Path, answer: int | None, capsys: pytest.CaptureFixture[str]
@@ -574,11 +596,14 @@ def test_another_token_starts_another_attempt(game: Game, solve: str, restart: b
     again = copy.deepcopy(sent)
     again["callback"]["token"] = "another"
     game.provision(again)
+    after, stored = game.see(sent), game.stored()
     game.framework.answers = [200]
     game.framework.got.clear()
     game.turn(300)
     assert game.framework.got == [], "the old report is dropped"
-    after = game.see(sent)
+    assert game.stored() == stored, "and what was owed to the old attempt touches nothing"
+    game.start()
+    assert game.see(sent)["tiles"] == after["tiles"]
     assert after["solved"] is False
     assert after["moves"] == 0
     assert after != before
@@ -694,6 +719,24 @@ def test_a_winning_move_stopped_anywhere_is_a_solve_or_none(tmp_path: Path) -> N
     assert solves >= 2
 
 
+def test_a_repair_stopped_anywhere_leaves_the_team_playing(tmp_path: Path) -> None:
+    def playing(game: Game, sent: Sent) -> None:
+        game.provision(sent)
+        game.seat(sent).moves(0, (legal(game.see(sent)),))
+
+    def repair(game: Game, sent: Sent) -> None:
+        later = copy.deepcopy(sent)
+        later["callback"]["url"] = "http://callback.other.test/x"
+        game.provision(later)
+
+    stops = 0
+    for game, sent, boards in stopped_everywhere(tmp_path, playing, repair):
+        stops += 1
+        assert game.state(sent) == "ready", "without another provision"
+        assert [game.see(sent, n) for n in range(2)] == boards
+    assert stops >= 8
+
+
 @pytest.mark.parametrize("step", ["create", "rename"])
 def test_a_first_write_that_fails_leaves_nothing(game: Game, step: str) -> None:
     sent = body()
@@ -787,6 +830,20 @@ def test_a_completion_that_fails_holds_back_no_report(tmp_path: Path) -> None:
     game.turn(300)
     assert game.state(sent) is None
     assert game.files() == {}
+
+
+def test_boards_that_cannot_be_looked_at_are_not_taken_for_gone(game: Game) -> None:
+    sent = body()
+    game.provision(sent)
+    game.disk.fail = {"list"}
+    with pytest.raises(Unfinished, match="remove"):
+        game.teams.teardown(sent["team_id"])
+    assert game.state(sent) == "error"
+    assert next(iter(game.store.load())).intent == "remove"
+    game.disk.fail = set()
+    game.turn(60)
+    assert game.state(sent) is None
+    assert list((game.root / "var/lib/game/boards").iterdir()) == []
 
 
 @pytest.mark.parametrize("restart", [False, True])

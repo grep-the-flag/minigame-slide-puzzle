@@ -568,6 +568,20 @@ def test_a_solve_that_cannot_be_stored_gives_no_loot(running: Running, team: Any
     assert running.play(team).json["solved"] is False
 
 
+def test_after_the_solve_it_does_not_matter_what_is_sent(running: Running, team: Any) -> None:
+    """A page that is behind gets the loot, whatever it asks for."""
+    wrongs: list[Any] = [{}, {"from": "x"}, {"from": -1, "tiles": []}, {"from": 0, "tiles": [99]}]
+    assert [running.play(team, wrong).status for wrong in wrongs] == [400] * 4
+    running.game.put(team)
+    running.play(team, {"from": LAST.moves, "tiles": [15]})
+    for wrong in wrongs:
+        answer = running.play(team, wrong)
+        assert (answer.status, answer.json) == (200, loot(team))
+    until(running.game.teams.queue.turn)
+    running.game.turn(300)
+    assert len(running.game.framework.got) == 1
+
+
 def test_what_moves_are_answered_with(running: Running, team: Any) -> None:
     board = running.play(team).json
     gap = board["tiles"].index(0)

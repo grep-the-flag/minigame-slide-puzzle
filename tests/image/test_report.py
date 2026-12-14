@@ -10,18 +10,22 @@ from tests.image.container import Container, Surroundings, loot, new_team, token
 
 
 def test_a_report_is_sent_again_until_it_is_taken(shared: Container, around: Surroundings) -> None:
-    sent = new_team(1)
-    around.answers(sent, 503, 302, 200)
-    shared.provision(sent)
-    assert shared.win(sent).json == loot(sent)
-    until(lambda: len(around.received(sent)) == 3, 10, "after 1 s and 2 s more")
-    time.sleep(2)
-    got = around.received(sent)
-    assert len(got) == 3
-    assert {(method, host, path) for method, host, path, _ in got} == {
-        ("POST", "callback.event.test", "/api/v1/callback/solved")
-    }, "a redirect leads nowhere"
-    assert shared.status(sent) == {"state": "ready"}
+    busy, elsewhere = new_team(1), new_team(1)
+    around.answers(busy, 503, 503, 200)
+    around.answers(elsewhere, 302, 302, 200)
+    shared.provision(busy, elsewhere)
+    for sent in (busy, elsewhere):
+        assert shared.win(sent).json == loot(sent)
+    for sent in (busy, elsewhere):
+        until(lambda s=sent: len(around.received(s)) == 3, 10, "after 1 s and 2 s more")
+    time.sleep(4.5)  # the next one would have come after 4 s
+    for sent in (busy, elsewhere):
+        got = around.received(sent)
+        assert len(got) == 3
+        assert {(method, host, path) for method, host, path, _ in got} == {
+            ("POST", "callback.event.test", "/api/v1/callback/solved")
+        }, "a redirect leads nowhere"
+        assert shared.status(sent) == {"state": "ready"}
 
 
 def test_a_refusal_is_final_also_after_a_restart(game: Container, around: Surroundings) -> None:

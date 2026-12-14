@@ -18,6 +18,19 @@ def test_a_drawn_board_can_be_solved_and_is_not_easy() -> None:
         assert not board.solved
 
 
+def test_how_far_away_a_board_has_to_be() -> None:
+    near = [5, 3, 4, 10, 1, 2, 7, 8, 0, 9, 15, 14, 12, 13, 11, 6]  # 24 steps, and solvable
+    far = [6, 2, 3, 10, 1, 7, 0, 12, 5, 9, 13, 4, 15, 8, 14, 11]  # 25
+    assert (distance(near), distance(far)) == (24, 25)
+    assert solvable(near)
+    offered = [near, far]
+
+    def shuffle(tiles: list[int]) -> None:
+        tiles[:] = offered.pop(0)
+
+    assert draw(shuffle).tiles == tuple(far)
+
+
 def test_boards_differ() -> None:
     assert len({draw().tiles for _ in range(50)}) == 50
 

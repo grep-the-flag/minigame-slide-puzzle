@@ -12,10 +12,9 @@ PIDS = 256  # the manifest's, where the container has no limit
 
 FRAMEWORK = 16  # connections that do not come from the proxy
 WORKERS = 4  # of the queue
-OWN = (
-    24  # everything that is no player's connection, rounded up: the two above and the server's own
-)
-RESERVE = 16
+LOOKUPS = 4  # of the ingress's name, each a thread that may hang
+OWN = 28  # what is no player's connection: the three above and the server's own three
+RESERVE = 12
 MOST = 128
 FEWEST = 32
 
