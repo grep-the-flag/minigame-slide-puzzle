@@ -1,0 +1,55 @@
+version: 2
+updates:
+  # `tests/browser` is not here: its image and the package in its requirements are one version, and
+  # are raised together by hand.
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /tests/web
+    target-branch: main
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+
+  - package-ecosystem: npm
+    directory: /tests/web
+    target-branch: main
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: main
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: uv
+    directory: /
+    target-branch: main
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      uv-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch

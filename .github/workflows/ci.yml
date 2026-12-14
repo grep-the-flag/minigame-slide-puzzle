@@ -1,0 +1,116 @@
+name: ci
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.15"
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pyright
+      - name: The page's JavaScript
+        run: |
+          docker build --tag web-check tests/web
+          docker run --rm --volume "$PWD/web:/web:ro" web-check
+
+  unit-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.15"
+      - run: uv sync --locked
+      - run: uv run pytest --cov --cov-report=term-missing --cov-fail-under=97
+
+  # What the game is developed with: its image holds none of it, and is scanned below.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.15"
+      - name: npm
+        run: |
+          docker build --tag web-check tests/web
+          docker run --rm web-check npm audit --audit-level=high
+      - name: Python
+        run: |
+          uv export --quiet --locked --no-emit-project --format requirements-txt > "$RUNNER_TEMP/dev.txt"
+          for file in "$RUNNER_TEMP/dev.txt" tests/browser/requirements.txt; do
+            uvx --python 3.13 pip-audit@2.9.0 --disable-pip --require-hashes --requirement "$file"
+          done
+
+  # One image for everything below: what the tests ran on is what is scanned and checked.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.15"
+      - run: uv sync --locked
+      - name: The host
+        run: |
+          uname -r
+          docker version --format '{{.Server.Version}}'
+      - run: docker build --tag slide-puzzle:test .
+      - run: uv run pytest tests/image --durations=10
+        env:
+          GAME_IMAGE: slide-puzzle:test
+      - run: uv run pytest tests/browser
+        env:
+          GAME_IMAGE: slide-puzzle:test
+      # The gate of a release, on the image the tests ran on: a tag is not the first time it runs.
+      - name: Trivy scan (gate)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: slide-puzzle:test
+          format: table
+          exit-code: "1"
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+      # The recipe of the SDK's README, at the tag it checks with: once with both rewards, and once
+      # wired as the demo event wires it.
+      - name: Contract check
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          name="contract-check-$(uv run --no-project python -c 'import secrets; print(secrets.token_hex(8))')"
+          trap 'if [ -s "$dir/cid" ]; then docker rm -f "$(cat "$dir/cid")" >/dev/null || true; fi; rm -rf "$dir"' EXIT
+
+          (umask 077; uv run --no-project python -c 'import secrets; print(secrets.token_hex(32))' > "$dir/token")
+          sudo install -o root -g root -m 0400 "$dir/token" "$dir/management-token"
+          echo 0.0.0.0/0 > "$dir/proxy-subnets"; chmod 0444 "$dir/proxy-subnets"
+
+          limits=$(uv run --no-project --with pyyaml python -c 'import yaml; r = yaml.safe_load(open("minigame.yaml"))["resources"]; print(r["cpu"], r["memory"], r.get("pids", 256))')
+          read -r cpus memory pids <<<"$limits"
+
+          docker run -d --name "$name" --cidfile "$dir/cid" \
+            --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add SYS_CHROOT \
+            --security-opt no-new-privileges \
+            --cpus "$cpus" --memory "$memory" --pids-limit "$pids" \
+            -v "$dir/management-token:/run/gameframework/management-token:ro" \
+            -v "$dir/proxy-subnets:/run/gameframework/proxy-subnets:ro" \
+            --add-host callback.test:host-gateway \
+            -p 127.0.0.1:8000:8000 slide-puzzle:test
+
+          for wired in "player_ssh_keypair slide_puzzle_solution_flag" "player_ssh_keypair"; do
+            # shellcheck disable=SC2086
+            uvx --from git+https://github.com/grep-the-flag/gameframework-sdk@v0.0.4 gameframework-contract-check \
+              --manifest minigame.yaml --base-url http://127.0.0.1:8000 --token-file "$dir/token" \
+              --callback-bind 0.0.0.0 --callback-host callback.test --callback-port 8099 \
+              --solve-command "python3 ci/solve.py" --produces $wired
+          done

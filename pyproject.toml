@@ -1,0 +1,45 @@
+[project]
+name = "minigame-slide-puzzle"
+version = "1.0.0"
+description = "A minigame for the Gameframework: a sliding puzzle for every player, won by the first of a team to finish"
+requires-python = ">=3.15"
+license = "Apache-2.0"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pyyaml>=6.0.4",
+    "ruff>=0.17.7",
+    "types-pyyaml>=6.0.12.20261206",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S", "SIM", "RET"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.pyright]
+include = ["game", "image", "ci", "tests"]
+exclude = ["tests/browser"]
+typeCheckingMode = "strict"
+pythonVersion = "3.15"
+pythonPlatform = "Linux"
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+testpaths = ["tests/unit"]
+pythonpath = ["."]
+
+[tool.coverage.run]
+source = ["game"]
+branch = true
