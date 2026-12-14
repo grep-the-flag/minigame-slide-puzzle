@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from game.limits import WORKERS
 from game.server import DRAIN_SECONDS, REQUEST_SECONDS
 from tests.image.container import Container, docker, loot, new_team, until, who
 
@@ -131,18 +132,23 @@ def test_all_players_together_leave_the_framework_its_connections(
 def test_the_full_number_of_connections_is_served_and_no_more(game: Container) -> None:
     sent = new_team()
     game.provision(sent)
+
+    def serving(connections: int) -> bool:
+        """Each has a thread. The server's own are the main one, two that listen, and the queue's."""
+        threads = int(game.run("grep", "Threads", "/proc/1/status").split()[1])
+        return threads == 1 + 2 + WORKERS + connections
+
+    until(lambda: serving(0), 5, "the provision's connection is still there")
     held = [game.connect() for _ in range(127)]
     try:
-        time.sleep(0.5)
+        until(lambda: serving(127), 5, "not all are served")
         assert game.call("GET", "/", None, who(sent), "proxy").status == 200, "the 128th"
+        until(lambda: serving(127), 5, "its place is not given back")
         held.append(game.connect())
-        until(
-            lambda: game.call("GET", "/", None, who(sent), "proxy", quiet=True).status == 0,
-            5,
-            "the 129th is served",
-        )
-        threads = game.run("grep", "Threads", "/proc/1/status").split()[1]
-        assert int(threads) <= 152
+        until(lambda: serving(128), 5, "the 128th is not held")
+        for _ in range(3):
+            one_more = game.call("GET", "/", None, who(sent), "proxy", quiet=True)
+            assert one_more.status == 0, "the 129th is served"
         assert game.framework("GET", "/internal/health")[0] == 200
         other = new_team()
         game.provision(other)
