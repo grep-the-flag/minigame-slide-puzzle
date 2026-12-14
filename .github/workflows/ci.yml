@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.13"
+          python-version: "3.15"
       - name: npm
         run: |
           docker build --tag web-check tests/web
@@ -49,7 +49,7 @@ jobs:
         run: |
           uv export --quiet --locked --no-emit-project --format requirements-txt > "$RUNNER_TEMP/dev.txt"
           for file in "$RUNNER_TEMP/dev.txt" tests/browser/requirements.txt; do
-            uvx pip-audit@2.9.0 --disable-pip --require-hashes --requirement "$file"
+            uvx --python 3.13 pip-audit@2.9.0 --disable-pip --require-hashes --requirement "$file"
           done
 
   # One image for everything below: what the tests ran on is what is scanned and checked.
