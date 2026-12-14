@@ -11,7 +11,7 @@ import re
 import ssl
 import subprocess
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -51,6 +51,7 @@ class Door:
         self.shut = False
         self.shut_after_the_win = False
         self.broken = False
+        self.refused = 0  # requests that found it shut, and have their answer
         self.seen: list[tuple[str, str, dict[str, str]]] = []
         self.evil = ""  # the page of the other game
         self.server = ThreadingHTTPServer(("127.0.0.1", 443), self._handler())
@@ -102,7 +103,9 @@ class Door:
                     return self.say(502, [], b"Bad Gateway")
                 if door.shut:
                     problem = json.dumps({"code": "forward_auth_denied"}).encode()
-                    return self.say(403, [("Content-Type", "application/problem+json")], problem)
+                    self.say(403, [("Content-Type", "application/problem+json")], problem)
+                    door.refused += 1
+                    return None
                 status, headers, content = door.ask(
                     self.command, self.path, sent, {**said, **door.who(door.player)}
                 )
@@ -168,6 +171,15 @@ def page(browser: Browser, door: Door) -> Iterator[Page]:
     yield one
     assert one.complaints == []  # type: ignore[attr-defined]
     one.context.close()
+
+
+def until(page: Page, condition: Callable[[], bool], what: str) -> None:
+    """For what happens at the door and cannot be seen on the page."""
+    for _ in range(200):
+        if condition():
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"after 10 s: {what}")
 
 
 def tile(page: Page, number: int) -> Any:
@@ -302,10 +314,9 @@ def test_a_teammates_win_is_seen_while_the_door_is_open(page: Page, door: Door) 
 
 
 def test_a_closed_door_says_what_may_be_and_promises_nothing(page: Page, door: Door) -> None:
-    door.move(door.nearly(1), player=1)
-    door.shut = True
-    gap = door.state(1)
-    assert gap["solved"] is True
+    last = door.nearly(1)
+    door.shut = True  # first: the page must not look in between
+    assert door.move(last, player=1)["solved"] is True
     page.keyboard.press("ArrowUp")
     page.keyboard.press("ArrowDown")
     expect(page.locator("#closed")).to_be_visible(timeout=20_000)
@@ -323,6 +334,7 @@ def test_after_a_pause_it_goes_on_where_it_was(page: Page, door: Door) -> None:
     tile(page, number).click()
     expect(page.locator("#closed")).to_be_visible()
     page.get_by_role("button", name="Try again").click()
+    until(page, lambda: door.refused == 2, "the second request has not been refused")
     expect(page.locator("#closed")).to_be_visible()
     door.shut = False
     page.get_by_role("button", name="Try again").click()
@@ -416,10 +428,15 @@ def test_a_page_of_another_game_moves_nothing_and_reads_nothing(
     page = browser.new_context(ignore_https_errors=True).new_page()
     page.goto(OTHER)
     got = page.evaluate("attack()")
-    asked = [(m, p) for m, p, _ in door.seen]
+    asked: list[tuple[str, str]] = []
+
+    def arrived() -> bool:
+        asked[:] = [(m, p) for m, p, _ in door.seen]
+        return asked.count(("POST", "/api/moves")) >= 4
+
+    until(page, arrived, "the requests did not all arrive")
     sites = {h.get("Sec-Fetch-Site") for _, p, h in door.seen if p.startswith("/api/")}
     assert sites == {"same-site"}, "why `SameSite` does not stop them"
-    assert asked.count(("POST", "/api/moves")) >= 4, "the requests did arrive"
     assert ("OPTIONS", "/api/moves") in asked
     assert ("GET", "/api/state") in asked
     assert door.state() == before
