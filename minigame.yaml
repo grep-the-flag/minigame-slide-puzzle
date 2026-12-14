@@ -1,7 +1,7 @@
 schema_version: 1
 contract: ">=0.1,<1.0"
 id: slide-puzzle
-version: 1.0.0
+version: 1.0.1
 name: {en: Slide Puzzle, de: Schiebepuzzle}
 description:
   en: Sliding tile puzzle — put the tiles in order to earn the reward.

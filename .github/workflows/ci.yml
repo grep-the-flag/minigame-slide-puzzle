@@ -53,10 +53,12 @@ jobs:
           done
 
   # One image for everything below: what the tests ran on is what is scanned and checked.
-  image:
+  # Once on each platform the image is released for, natively. Two jobs rather than a matrix: the
+  # result of a matrix can read `success` while a leg that no runner took up was cancelled.
+  image-amd64:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    steps:
+    steps: &leg-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -64,7 +66,7 @@ jobs:
       - run: uv sync --locked
       - name: The host
         run: |
-          uname -r
+          uname -rm
           docker version --format '{{.Server.Version}}'
       - run: docker build --tag slide-puzzle:test .
       - run: uv run pytest tests/image --durations=10
@@ -73,7 +75,7 @@ jobs:
       - run: uv run pytest tests/browser
         env:
           GAME_IMAGE: slide-puzzle:test
-      # The gate of a release, on the image the tests ran on: a tag is not the first time it runs.
+      # The gate of release.yml, on the image the tests ran on.
       - name: Trivy scan (gate)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -114,3 +116,33 @@ jobs:
               --callback-bind 0.0.0.0 --callback-host callback.test --callback-port 8099 \
               --solve-command "python3 ci/solve.py" --produces $wired
           done
+
+  image-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps: *leg-steps
+
+  # What release.yml builds, by the same steps, without pushing: a tag is not the first time.
+  release-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/release-image
+        with:
+          tag: ghcr.io/grep-the-flag/minigame-slide-puzzle:ci
+
+  # The check branch protection requires. `always()`: a job that is skipped counts as passed there.
+  image:
+    needs: [image-amd64, image-arm64, release-build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Both legs and the release's build passed
+        env:
+          AMD64: ${{ needs.image-amd64.result }}
+          ARM64: ${{ needs.image-arm64.result }}
+          RELEASE_BUILD: ${{ needs.release-build.result }}
+        run: |
+          echo "image-amd64: $AMD64, image-arm64: $ARM64, release-build: $RELEASE_BUILD"
+          [ "$AMD64" = success ] && [ "$ARM64" = success ] && [ "$RELEASE_BUILD" = success ]

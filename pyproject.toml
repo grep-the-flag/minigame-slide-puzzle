@@ -1,6 +1,6 @@
 [project]
 name = "minigame-slide-puzzle"
-version = "1.0.0"
+version = "1.0.1"
 description = "A minigame for the Gameframework: a sliding puzzle for every player, won by the first of a team to finish"
 requires-python = ">=3.15"
 license = "Apache-2.0"
