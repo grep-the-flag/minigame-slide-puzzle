@@ -126,6 +126,9 @@ uv run pytest tests/image     # the real container with the framework's limits; 
 uv run pytest tests/browser   # the page in a real browser, which runs in a container as well
 ```
 
+A released image is one reference for `linux/amd64` and `linux/arm64`, and CI runs the image tests
+on both.
+
 The page in `web/` is served as it lies there: no framework, no build. TypeScript checks its JavaScript:
 
 ```sh
