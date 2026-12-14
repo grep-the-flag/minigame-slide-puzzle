@@ -86,6 +86,10 @@ Measured in a container with the limits as shipped, on a fast desktop processor:
 | 100 players, 2 moves a second each | 0.26 | under 32 MiB |
 | 100 players at their limit, 1000 moves a second | 0.58 | under 32 MiB |
 
+The manifest's `resources` follow from that. `cpu` is `1.0`, because a slower machine needs more of a core
+for the same load. `memory` is `256M`, eight times what was used. An operator with many more players than
+these can raise both; the number of connections depends on `pids` alone.
+
 While one team used everything it may have, the longest another team waited for an answer was 13 ms, and
 33 ms with the smallest process limit.
 
