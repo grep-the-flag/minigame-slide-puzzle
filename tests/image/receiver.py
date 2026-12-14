@@ -8,7 +8,7 @@ from typing import Any
 
 got: list[list[Any]] = []
 answers: dict[str, list[int]] = {}
-state = {"down": False}
+taking: list[ThreadingHTTPServer] = []  # the ingress, while it is there
 lock = threading.Lock()
 
 
@@ -33,13 +33,23 @@ class Ingress(Handler):
     def do_POST(self) -> None:
         sent = self.sent()
         with lock:
-            if state["down"]:
-                self.close_connection = True
-                return None
             got.append([self.command, self.headers["Host"], self.path, sent])
             laid = answers.get(sent["token"], [200])
             status = laid.pop(0) if len(laid) > 1 else laid[0]
-        return self.say(status)
+        self.say(status)
+
+
+def up() -> None:
+    server = ThreadingHTTPServer(("0.0.0.0", 80), Ingress)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    taking.append(server)
+
+
+def down() -> None:
+    """Nothing listens any more: who calls is refused the connection."""
+    server = taking.pop()
+    server.shutdown()
+    server.server_close()
 
 
 class Control(Handler):
@@ -53,11 +63,11 @@ class Control(Handler):
         sent = self.sent()
         with lock:
             answers.update(sent.get("answers", {}))
-            state["down"] = sent.get("down", state["down"])
+        if "down" in sent:
+            down() if sent["down"] else up()
         self.say(200)
 
 
 if __name__ == "__main__":
-    control = ThreadingHTTPServer(("0.0.0.0", 9000), Control)
-    threading.Thread(target=control.serve_forever, daemon=True).start()
-    ThreadingHTTPServer(("0.0.0.0", 80), Ingress).serve_forever()
+    up()
+    ThreadingHTTPServer(("0.0.0.0", 9000), Control).serve_forever()

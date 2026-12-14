@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from game.server import DRAIN_SECONDS, REQUEST_SECONDS
 from tests.image.container import Container, docker, loot, new_team, until, who
 
 
@@ -78,6 +79,25 @@ def test_a_team_at_its_limits_leaves_the_others_theirs(
     until(lambda: game.play(greedy, {"from": 9, "tiles": [1]}, 5).status == 409, 15, "still held")
 
 
+def test_the_ninth_body_of_a_team_is_refused(shared: Container) -> None:
+    """Five players: four hold two requests each that do not end, and the fifth comes last."""
+    sent, other = new_team(5), new_team()
+    shared.provision(sent, other)
+    moves = {"from": 99, "tiles": [1]}
+    held = [slow(shared, sent, player) for player in (0, 0, 1, 1, 2, 2, 3)]
+    try:
+        time.sleep(0.5)
+        assert shared.play(sent, moves, 4).status == 409, "the eighth is read"
+        held.append(slow(shared, sent, 3))
+        time.sleep(0.5)
+        assert shared.play(sent, moves, 4).status == 429, "the ninth"
+        assert shared.play(sent, player=4).status == 200
+        assert shared.play(other, moves).status == 409
+    finally:
+        for connection in held:
+            connection.close()
+
+
 def test_all_players_together_leave_the_framework_its_connections(
     start: Callable[..., Container],
 ) -> None:
@@ -98,10 +118,11 @@ def test_all_players_together_leave_the_framework_its_connections(
         began = time.monotonic()
         until(
             lambda: game.call("GET", "/", None, who(sent), "proxy", quiet=True).status == 200,
-            12,
+            15,
             "what says nothing is not closed",
         )
-        assert time.monotonic() - began < 11
+        # The limit, the second in which the server still reads, and the time it takes to ask.
+        assert time.monotonic() - began < REQUEST_SECONDS + DRAIN_SECONDS + 1
     finally:
         for connection in held:
             connection.close()

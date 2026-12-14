@@ -6,10 +6,11 @@ from typing import Any
 
 from game import payload
 from game.board import Board
+from game.limits import PIDS, limits
 from game.records import Disk, Store
 from game.teams import Teams
 
-SHARE = 8
+SHARE = limits(PIDS).team  # the game's own, as shipped
 LAST = Board((*range(1, 15), 0, 15), 40)  # 15 wins
 
 

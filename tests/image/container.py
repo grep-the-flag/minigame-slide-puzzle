@@ -115,6 +115,7 @@ class Surroundings:
         self._control("POST", {"answers": {token(sent): statuses}})
 
     def down(self, is_down: bool) -> None:
+        """Whether the ingress refuses the connection."""
         self._control("POST", {"down": is_down})
 
     def remove(self) -> None:

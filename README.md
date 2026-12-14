@@ -74,7 +74,7 @@ once at the start; a container that cannot read it, or has fewer than 72, does n
 | Requests with a body in progress, for one team | a sixteenth of that, at least 2: **8** as shipped |
 | The same for one player | 2 |
 | Requests of one player | 10 a second, 30 at once after a pause |
-| Time for one request | 10 seconds, however slowly it comes |
+| Time for one request | 10 seconds, however slowly it comes; its connection is gone a second later |
 
 A team at play needs a handful of those eight. The framework has 16 connections of its own, which players
 cannot take.

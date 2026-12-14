@@ -568,6 +568,32 @@ def test_a_solve_that_cannot_be_stored_gives_no_loot(running: Running, team: Any
     assert running.play(team).json["solved"] is False
 
 
+def test_an_illegal_move_is_refused_and_changes_nothing(running: Running, team: Any) -> None:
+    before = running.play(team).json
+    tiles = before["tiles"]
+    gap = tiles.index(0)
+    near = {gap - 4, gap + 4} | {p for p in (gap - 1, gap + 1) if p // 4 == gap // 4}
+    far = [tile for place, tile in enumerate(tiles) if place not in near and tile]
+    legal = next(tiles[place] for place in near if 0 <= place < 16)
+    for moves in ([far[0]], [far[-1]], [legal, legal, far[0]]):
+        answer = running.play(team, {"from": 0, "tiles": moves})
+        assert (answer.status, answer.json) == (400, {"error": "tiles: not next to the gap"})
+        assert running.play(team).json == before
+
+
+@pytest.mark.parametrize("after", [15, 12, 1], ids=["back", "on", "illegal"])
+def test_moves_after_the_goal_are_refused_and_win_nothing(
+    running: Running, team: Any, after: int
+) -> None:
+    running.game.put(team)
+    before = running.play(team).json
+    answer = running.play(team, {"from": LAST.moves, "tiles": [15, after]})
+    assert answer.status == 400
+    assert running.play(team).json == before
+    running.game.turn(300)
+    assert running.game.framework.got == []
+
+
 def test_after_the_solve_it_does_not_matter_what_is_sent(running: Running, team: Any) -> None:
     """A page that is behind gets the loot, whatever it asks for."""
     wrongs: list[Any] = [{}, {"from": "x"}, {"from": -1, "tiles": []}, {"from": 0, "tiles": [99]}]

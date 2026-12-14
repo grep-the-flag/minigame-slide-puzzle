@@ -552,6 +552,58 @@ def test_a_result_that_comes_too_late_is_nobodys(tmp_path: Path) -> None:
     assert game.see(sent)["solved"] is False
 
 
+@pytest.mark.parametrize(
+    ("answer", "solve"), [(200, "reported"), (409, "refused"), (503, "pending")]
+)
+def test_a_repair_while_the_report_is_on_the_wire_changes_nothing(
+    tmp_path: Path, answer: int, solve: str
+) -> None:
+    game = Game(tmp_path)
+    sent = body()
+    game.provision(sent)
+
+    def meanwhile(url: str, token: str) -> int:
+        game.framework.got.append((url, token))
+        game.provision(sent)
+        return answer
+
+    game.teams._send = meanwhile  # type: ignore[reportPrivateUsage]
+    game.win(sent)
+    game.turn()
+    assert len(game.framework.got) == 1
+    game.start()
+    assert next(iter(game.store.load())).solve == solve
+    assert game.see(sent) == loot(sent)
+
+
+@pytest.mark.parametrize("answer", [200, 409, 503])
+def test_another_attempt_while_the_report_is_on_the_wire_is_untouched(
+    tmp_path: Path, answer: int
+) -> None:
+    game = Game(tmp_path)
+    sent = body()
+    game.provision(sent)
+    again = copy.deepcopy(sent)
+    again["callback"]["token"] = "another"
+
+    def meanwhile(url: str, token: str) -> int:
+        game.framework.got.append((url, token))
+        game.provision(again)
+        return answer
+
+    game.teams._send = meanwhile  # type: ignore[reportPrivateUsage]
+    game.win(sent)
+    game.turn()
+    stored, board = game.stored(), game.see(sent)
+    game.turn(300)
+    assert len(game.framework.got) == 1
+    assert game.stored() == stored
+    game.start()
+    assert next(iter(game.store.load())).solve == "none"
+    assert game.see(sent)["tiles"] == board["tiles"]
+    assert (board["solved"], board["moves"]) == (False, 0)
+
+
 # --- attempts ------------------------------------------------------------------------------------
 
 
